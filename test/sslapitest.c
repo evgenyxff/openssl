@@ -8424,6 +8424,58 @@ end:
     return testresult;
 }
 
+#if !defined(OPENSSL_NO_DTLS1_3) && !defined(OPENSSL_NO_ML_KEM)
+static const char *dtls13_mlkem_groups[] = {
+    "MLKEM768",
+#ifndef OPENSSL_NO_EC
+    "SecP256r1MLKEM768",
+    "SecP384r1MLKEM1024",
+#ifndef OPENSSL_NO_ECX
+    "X25519MLKEM768",
+#endif
+#endif
+};
+
+/*
+ * Test that the ML-KEM groups negotiate in DTLS 1.3. A FIPS provider released
+ * before DTLS 1.3 support (3.5.x) reports these groups as TLS only, and
+ * libssl must still offer them for DTLS 1.3.
+ */
+static int test_dtls13_mlkem_groups(int idx)
+{
+    SSL_CTX *sctx = NULL, *cctx = NULL;
+    SSL *serverssl = NULL, *clientssl = NULL;
+    const char *group = dtls13_mlkem_groups[idx];
+    int testresult = 0;
+
+    if (!fips_provider_version_ge(libctx, 3, 5, 0))
+        return TEST_skip("FIPS provider does not support ML-KEM groups");
+
+    if (!TEST_true(create_ssl_ctx_pair(libctx, DTLS_server_method(),
+            DTLS_client_method(), DTLS1_3_VERSION, DTLS1_3_VERSION,
+            &sctx, &cctx, cert, privkey))
+        || !TEST_true(SSL_CTX_set1_groups_list(sctx, group))
+        || !TEST_true(SSL_CTX_set1_groups_list(cctx, group))
+        || !TEST_true(create_ssl_objects(sctx, cctx, &serverssl, &clientssl,
+            NULL, NULL))
+        || !TEST_true(create_ssl_connection(serverssl, clientssl,
+            SSL_ERROR_NONE))
+        || !TEST_int_eq(SSL_version(clientssl), DTLS1_3_VERSION)
+        || !TEST_str_eq(SSL_group_to_name(clientssl,
+                            SSL_get_negotiated_group(clientssl)),
+            group))
+        goto end;
+
+    testresult = 1;
+end:
+    SSL_free(serverssl);
+    SSL_free(clientssl);
+    SSL_CTX_free(sctx);
+    SSL_CTX_free(cctx);
+    return testresult;
+}
+#endif /* !defined(OPENSSL_NO_DTLS1_3) && !defined(OPENSSL_NO_ML_KEM) */
+
 #if !defined(OPENSSL_NO_TLS1_2) \
     && !defined(OPENSSL_NO_EC)  \
     && !defined(OPENSSL_NO_DH)
@@ -21833,6 +21885,9 @@ int setup_tests(void)
 #endif
 #ifndef OPENSSL_NO_EC
     ADD_ALL_TESTS(test_suiteb_tls13_groups, 24);
+#endif
+#if !defined(OPENSSL_NO_DTLS1_3) && !defined(OPENSSL_NO_ML_KEM)
+    ADD_ALL_TESTS(test_dtls13_mlkem_groups, OSSL_NELEM(dtls13_mlkem_groups));
 #endif
     ADD_ALL_TESTS(test_custom_exts, 6);
     ADD_TEST(test_pha_key_update);

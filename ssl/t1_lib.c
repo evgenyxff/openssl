@@ -356,6 +356,24 @@ static int add_provider_groups(const OSSL_PARAM params[], void *data)
             ginf->mindtls = DTLS1_VERSION;
     }
 
+#ifndef OPENSSL_NO_DTLS1_3
+    /*
+     * Providers released before DTLS 1.3 support, such as the 3.5 FIPS
+     * provider, report the ML-KEM groups as unusable in DTLS. DTLS 1.3 uses
+     * the same key_share and key schedule as TLS 1.3, so these groups work
+     * there. A provider that already reports DTLS limits is left unchanged.
+     */
+    if (ginf->is_kem && ginf->mintls == TLS1_3_VERSION
+        && ginf->mindtls == -1 && ginf->maxdtls == -1
+        && ((ginf->group_id >= OSSL_TLS_GROUP_ID_mlkem512
+                && ginf->group_id <= OSSL_TLS_GROUP_ID_mlkem1024)
+            || (ginf->group_id >= OSSL_TLS_GROUP_ID_SecP256r1MLKEM512
+                && ginf->group_id <= OSSL_TLS_GROUP_ID_MLKEM1024X448))) {
+        ginf->mindtls = DTLS1_3_VERSION;
+        ginf->maxdtls = 0;
+    }
+#endif
+
     /*
      * Now check that the algorithm is actually usable for our property query
      * string. Regardless of the result we still return success because we have
